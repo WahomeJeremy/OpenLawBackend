@@ -1,8 +1,8 @@
 """Sync ELC cases from the live 'INPUT FORM 1 (Responses)' Google Sheet.
 
-The workbook has two response tabs -- both real, independent case logs, not
-a duplicate/superseded pair -- so both are fetched and merged into the same
-ElcCase table, keyed on case_citation.
+The workbook has four response tabs (Nairobi, Kajiado, Machakos, Kwale) -- all
+real, independent case logs, not duplicates -- so every tab is fetched and
+merged into the same ElcCase table, keyed on case_citation.
 
 The sheet is edited by volunteers throughout the day, so this command is
 designed to be re-run on a schedule (Heroku Scheduler, daily) rather than run

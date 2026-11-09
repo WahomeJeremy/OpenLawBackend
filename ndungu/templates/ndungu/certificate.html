@@ -208,7 +208,7 @@
 
   {% if cert.source == 'elc' %}
     <h1 class="title">Property Litigation Search Certificate</h1>
-    <p class="subtitle">A search of reported decisions of the Environment and Land Court (Nairobi &amp; Kajiado) for records relating to:</p>
+    <p class="subtitle">A search of reported decisions of the Environment and Land Court (Nairobi, Kajiado, Machakos &amp; Kwale) for records relating to:</p>
   {% else %}
     <h1 class="title">Certificate of Search on the Ndung&rsquo;u Report</h1>
     <p class="subtitle">A search of the Report of the Land Commission of Inquiry into the Illegal/Irregular Allocation of Land in Kenya</p>
@@ -306,7 +306,7 @@
       <div class="disc-rule"></div>
       <h2 class="sec">Disclaimer</h2>
       <ol class="disclaimer">
-        <li>1. Results are based on reported decisions of the Environment and Land Court (Nairobi &amp; Kajiado) currently indexed by Landledger Ltd{% if index.as_of %} as of {{ index.as_of }}{% endif %}.</li>
+        <li>1. Results are based on reported decisions of the Environment and Land Court (Nairobi, Kajiado, Machakos &amp; Kwale) currently indexed by Landledger Ltd{% if index.as_of %} as of {{ index.as_of }}{% endif %}.</li>
         <li>2. This search complements, but does not replace, an official Lands Registry search, and does not constitute legal advice. For legal advice, please consult an advocate.</li>
         {% if cert.elc.match_basis == 'parties' %}<li>3. This result matches party names only. Different people or entities can share a name; confirm that each case concerns the party you mean.</li>{% endif %}
       </ol>

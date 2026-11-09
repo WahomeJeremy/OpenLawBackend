@@ -83,6 +83,14 @@ class FindLitigationPayloadTests(TestCase):
 
         self.assertEqual(len(SHEET_COUNTIES), len(SHEET_EXPORT_URLS))
 
+    def test_machakos_and_kwale_tabs_are_synced(self):
+        from .services import SHEET_COUNTIES, SHEET_EXPORT_URLS
+
+        by_county = dict(zip(SHEET_COUNTIES, SHEET_EXPORT_URLS))
+        self.assertEqual(list(by_county), ["Nairobi", "Kajiado", "Machakos", "Kwale"])
+        self.assertTrue(by_county["Machakos"].endswith("Form%20Responses%203"))
+        self.assertTrue(by_county["Kwale"].endswith("Form%20Responses%204"))
+
 
 class ManualReviewWorkflowTests(TestCase):
     def setUp(self):

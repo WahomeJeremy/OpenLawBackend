@@ -23,18 +23,21 @@ logger = logging.getLogger(__name__)
 
 # Public CSV export of the "INPUT FORM 1 (Responses)" Google Sheet -- no auth
 # needed, sheet is shared as "anyone with the link can view". The workbook has
-# two response tabs (both real, independent case logs -- not a duplicate/
-# superseded pair): "Form Responses 1" (~6,640 rows, the bulk of the data)
-# and "Form Responses 2" (~239 rows, a separate ongoing log). Sync merges
-# both into the same ElcCase table, keyed on case_citation.
+# four response tabs (all real, independent case logs -- not duplicate/
+# superseded copies), one per county: "Form Responses 1" (Nairobi, the bulk of
+# the data), "Form Responses 2" (Kajiado), "Form Responses 3" (Machakos) and
+# "Form Responses 4" (Kwale). Tabs 3 and 4 have no "Court Station" column.
+# Sync merges all of them into the same ElcCase table, keyed on case_citation.
 SHEET_ID = "1fRkXfaXs6vQl3BeuQHIpgEoIUGlWq5GPnyYa3iByqUE"
 _GVIZ_URL = f"https://docs.google.com/spreadsheets/d/{SHEET_ID}/gviz/tq?tqx=out:csv&sheet="
 SHEET_EXPORT_URLS = [
     _GVIZ_URL + "Form%20Responses%201",
     _GVIZ_URL + "Form%20Responses%202",
+    _GVIZ_URL + "Form%20Responses%203",
+    _GVIZ_URL + "Form%20Responses%204",
 ]
 # County each tab covers, in the same order as SHEET_EXPORT_URLS.
-SHEET_COUNTIES = ["Nairobi", "Kajiado"]
+SHEET_COUNTIES = ["Nairobi", "Kajiado", "Machakos", "Kwale"]
 
 _LABEL_PREFIX = re.compile(
     r"^\s*(?:"
