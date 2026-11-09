@@ -327,3 +327,69 @@ class PartyNameSearchTests(TestCase):
             self._case(f"Kamau v Party{n} [2022] KEELC {n} (KLR)", f"JOHN KAMAU; PARTY{n}")
         r = find_litigation("John Kamau")
         self.assertEqual((len(r["matches"]), r["total"], r["truncated"]), (MAX_NAME_MATCHES, 40, True))
+
+
+class CitationSearchTests(TestCase):
+    """A case can be opened by its citation: neutral citation or reported title."""
+
+    TITLE = ("Mwereni Group Ranch (Suing through Hassan Ngombeko Vudu as Chairman) v "
+             "Lungalunga Land Control Board & another")
+
+    def setUp(self):
+        from .models import ElcCase, ElcCaseIdentifier
+        # the sheet stores non-breaking spaces around the neutral citation
+        self.case = ElcCase.objects.create(
+            case_citation=self.TITLE + " [2025]\xa0KEELC\xa018641\xa0(KLR)", county="Kwale",
+            parties="Mwereni Group Ranch (Suing through Hassan Ngombeko Vudu as Chairman); "
+                    "Lungalunga Land Control Board; another")
+        ElcCaseIdentifier.objects.create(
+            case=self.case, raw_identifier="Kwale/Mwereni/14", normalized_identifier="KWALE/MWERENI/14")
+        ElcCase.objects.create(case_citation="Other v Someone [2025]\xa0KEELC\xa0186410\xa0(KLR)")
+
+    def _one(self, q):
+        from .services import find_litigation
+        info = find_litigation(q)
+        self.assertIsNotNone(info, q)
+        return info
+
+    def test_the_full_citation_opens_the_case(self):
+        info = self._one(self.TITLE + " [2025] KEELC 18641 (KLR)")
+        self.assertEqual(info["match_basis"], "citation")
+        self.assertEqual([m["county"] for m in info["matches"]], ["Kwale"])
+
+    def test_the_neutral_citation_alone_opens_the_case(self):
+        for q in ("[2025] KEELC 18641 (KLR)", "[2025] KEELC 18641", "[2025]KEELC18641"):
+            self.assertEqual(self._one(q)["total"], 1, q)
+
+    def test_the_reported_title_without_the_neutral_citation_opens_the_case(self):
+        self.assertEqual(self._one(self.TITLE)["match_basis"], "citation")
+        self.assertEqual(self._one(self.TITLE.lower())["total"], 1)
+
+    def test_a_neutral_citation_number_is_not_matched_by_prefix(self):
+        from .services import find_litigation
+        self.assertIsNone(find_litigation("[2025] KEELC 1864"))   # 18641 / 186410 are other cases
+        self.assertEqual(self._one("[2025] KEELC 186410")["matches"][0]["case_citation"].split(" [")[0],
+                         "Other v Someone")
+
+    def test_a_wrong_court_or_year_finds_nothing(self):
+        from .services import find_litigation
+        self.assertIsNone(find_litigation("[2024] KEELC 18641 (KLR)"))
+        self.assertIsNone(find_litigation("[2025] KEHC 18641 (KLR)"))
+
+    def test_parcel_and_name_searches_are_unchanged(self):
+        self.assertEqual(self._one("Kwale/Mwereni/14")["match_basis"], "identifier")
+        self.assertEqual(self._one("Lungalunga Land Control Board")["match_basis"], "parties")
+
+    def test_the_case_opens_from_a_list_by_its_key(self):
+        from .services import find_litigation
+        info = find_litigation(f"elc-case:{self.case.pk}:c")
+        self.assertEqual(info["match_basis"], "citation")
+
+    def test_api_search_in_elc_mode_finds_it_by_citation(self):
+        from django.urls import reverse
+        res = self.client.get(reverse("ndungu:search"),
+                              {"q": self.TITLE + " [2025] KEELC 18641 (KLR)", "source": "elc"})
+        data = res.json()
+        self.assertEqual(res.status_code, 200)
+        self.assertTrue(data["elc"]["found"])
+        self.assertEqual(data["elc"]["match_basis"], "citation")

@@ -244,7 +244,7 @@
         <td class="body">
           <div class="eyebrow">Search result</div>
           <div class="t sentence">Litigation found</div>
-          <div class="s">{{ subject.lead }} is named {% if cert.elc.match_basis == 'parties' %}as a party {% endif %}in Environment and Land Court proceedings on record.</div>
+          <div class="s">{% if cert.elc.match_basis == 'citation' %}The case searched is on record in the Environment and Land Court index.{% else %}{{ subject.lead }} is named {% if cert.elc.match_basis == 'parties' %}as a party {% endif %}in Environment and Land Court proceedings on record.{% endif %}</div>
         </td>
         <td class="count"><div class="in"><div class="n">{{ elc_total }}</div><div class="c">{{ elc_total|pluralize:"Case,Cases" }}</div></div></td>
       </tr></table>

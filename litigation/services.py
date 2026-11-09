@@ -149,8 +149,9 @@ def format_decision_date(raw):
 
 # A single case, addressed from a list of several: "elc-case:<pk>" plus how the list
 # found it -- ":p" (party name) or ":i:<normalized parcel>" (identifier) -- so the one
-# case keeps the matched identifier / name caution it was listed with.
-_CASE_KEY = re.compile(r"^elc-case:(\d+)(?::(p)|:i:(.+))?$")
+# case keeps the matched identifier / name caution it was listed with. ":c" = found
+# by its citation (neutral citation or reported title).
+_CASE_KEY = re.compile(r"^elc-case:(\d+)(?::([pc])|:i:(.+))?$")
 
 
 def is_case_key(term):
@@ -219,7 +220,46 @@ def _find_by_party(raw_query):
     }
 
 
-def _find_one_case(pk, by_party, norm_identifier):
+_WS = re.compile(r"[\s\u00a0]+")
+_NEUTRAL = re.compile(r"\[(\d{4})\]\s*([A-Za-z]{3,8})\s*(\d+)")
+MIN_TITLE_QUERY = 25  # a typed case title is long; shorter text is a name, not a citation
+
+
+def _squash(text):
+    """Lower-case with every run of spaces (incl. the sheet's non-breaking ones) as one."""
+    return _WS.sub(" ", text or "").strip().lower()
+
+
+def _find_by_citation(raw_query):
+    """A case looked up by its citation: the neutral citation ('[2025] KEELC 18641',
+    with or without '(KLR)') or the case title as reported ('X v Y')."""
+    q = _squash(raw_query)
+    m = _NEUTRAL.search(q)
+    if m:
+        year, court, num = m.groups()
+        needle = re.compile(rf"\[{year}\] {court} {num}(?!\d)")
+        cases = [c for c in ElcCase.objects.filter(case_citation__contains=num)
+                 if needle.search(_squash(c.case_citation))]
+    else:
+        if len(q) < MIN_TITLE_QUERY or " v " not in q:
+            return None
+        word = max(re.findall(r"[a-z0-9]{4,}", q), key=len, default=None)
+        if not word:
+            return None
+        cases = [c for c in ElcCase.objects.filter(case_citation__icontains=word)[:5000]
+                 if q in _squash(c.case_citation)]
+    if not cases:
+        return None
+    return {
+        "disclaimer": DISCLAIMER,
+        "matches": [_citation_payload(c, key_suffix=":c") for c in cases[:MAX_NAME_MATCHES]],
+        "match_basis": "citation",
+        "total": len(cases),
+        "truncated": len(cases) > MAX_NAME_MATCHES,
+    }
+
+
+def _find_one_case(pk, how, norm_identifier):
     """The one case a list entry points at (see _CASE_KEY)."""
     case = ElcCase.objects.filter(pk=pk).first()
     if case is None:
@@ -228,9 +268,9 @@ def _find_one_case(pk, by_party, norm_identifier):
     if norm_identifier:
         ident = next((i.raw_identifier for i in case.identifiers.all()
                       if i.normalized_identifier == norm_identifier), "")
-    suffix = ":p" if by_party else (f":i:{norm_identifier}" if norm_identifier else "")
+    suffix = f":{how}" if how else (f":i:{norm_identifier}" if norm_identifier else "")
     return {"disclaimer": DISCLAIMER, "matches": [_citation_payload(case, ident, suffix)],
-            "match_basis": "parties" if by_party else "identifier",
+            "match_basis": {"p": "parties", "c": "citation"}.get(how, "identifier"),
             "total": 1, "truncated": False}
 
 
@@ -246,8 +286,8 @@ def find_litigation(raw_query):
     """Search ELC cases for this search term.
 
     A parcel number is matched exactly against each case's listed identifiers. A
-    name or entity that matches no identifier is matched against the cases'
-    parties. Returns a payload dict (`matches`, `disclaimer`, `match_basis`,
+    case citation (neutral citation or reported title) opens that case. A name or
+    entity that matches none of these is matched against the cases' parties. Returns a payload dict (`matches`, `disclaimer`, `match_basis`,
     `total`, `truncated`), or None if nothing matched."""
     key = _CASE_KEY.match((raw_query or "").strip())
     if key:
@@ -270,6 +310,9 @@ def find_litigation(raw_query):
     if matches:
         return {"disclaimer": DISCLAIMER, "matches": matches, "match_basis": "identifier",
                 "total": len(matches), "truncated": False}
+    cited = _find_by_citation(raw_query)
+    if cited:
+        return cited
     if not is_parcel_like(raw_query):
         return _find_by_party(raw_query)
     return None
