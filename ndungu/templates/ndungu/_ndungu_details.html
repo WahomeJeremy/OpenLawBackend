@@ -1,0 +1,47 @@
+{% load ndungu_extras %}{# Ndung'u findings: parcel summary, timeline, recommendation. numbered=True on the Ndung'u certificate. #}
+      <div class="section">
+        <h2 class="sec{% if not numbered %} sub{% endif %}">{% if numbered %}1. {% endif %}Parcel summary</h2>
+        <table class="fields">
+          <tr>
+            <td><span class="fl">Location</span><span class="fv">{{ cert.ndungu.tier_a_summary.location|default:"—" }}</span></td>
+            <td><span class="fl">Reserved purpose</span><span class="fv">{{ cert.ndungu.tier_a_summary.reserved_purpose|default:"—" }}</span></td>
+            <td><span class="fl">Area (Ha)</span><span class="fv">{{ cert.ndungu.tier_a_summary.area_hectares|default:"—" }}</span></td>
+          </tr>
+          <tr>
+            <td><span class="fl">Current owner</span><span class="fv">{{ cert.ndungu.tier_a_summary.current_owner|default:"—" }}</span></td>
+            <td colspan="2"><span class="fl">Commission recommendation</span><span class="fv alert">{{ cert.ndungu.tier_a_summary.commission_recommendation|default:"—" }}</span></td>
+          </tr>
+        </table>
+      </div>
+
+      <div class="section">
+        <h2 class="sec{% if not numbered %} sub{% endif %}">{% if numbered %}2. {% endif %}Adverse record timeline</h2>
+        <div class="plain">
+          {% for e in cert.ndungu.tier_b_timeline %}
+            <div class="event">
+              <div class="cat">{{ forloop.counter }}. {{ e.flag_category|underscore_to_title }}</div>
+              <div class="cite">{{ e.citation }}</div>
+              {% if e.reserved_use %}<div class="row">Reserved use: {{ e.reserved_use }}</div>{% endif %}
+              {% if e.prior_party %}<div class="row">Prior party: {{ e.prior_party }}</div>{% endif %}
+              {% if e.current_holder %}<div class="row">Holder: {{ e.current_holder }}</div>{% endif %}
+              {% if e.flag_reason %}<div class="row reason">{{ e.flag_reason }}</div>{% endif %}
+              {% if e.onward_sale %}
+                <div class="sale">Vendor: {{ e.onward_sale.vendor|default:"—" }} &middot;
+                  Buyer: {{ e.onward_sale.buyer|default:"—" }} &middot;
+                  Price: Ksh {{ e.onward_sale.price_kshs|default:"—" }} &middot;
+                  Date: {{ e.onward_sale.date|default:"—" }}</div>
+              {% endif %}
+            </div>
+          {% endfor %}
+        </div>
+      </div>
+
+      <div class="section keep">
+        <h2 class="sec{% if not numbered %} sub{% endif %}">{% if numbered %}3. {% endif %}Commission recommendation</h2>
+        <div class="plain">
+          <div class="rec-action">Action: <span class="alert">{{ cert.ndungu.tier_c_recommendation.action|default:"—" }}</span></div>
+          {% for q in cert.ndungu.tier_c_recommendation.raw_quotes %}
+            <div class="quote">&ldquo;{{ q.quote }}&rdquo;<span class="cite">{{ q.citation }}</span></div>
+          {% endfor %}
+        </div>
+      </div>

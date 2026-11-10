@@ -132,7 +132,9 @@ class CertificateLog(models.Model):
     # Which dataset the certificate was actually about (the dropdown pick). The
     # verify page words its status per dataset, so the ledger has to remember it.
     dataset_source = models.CharField(
-        max_length=10, choices=[("ndungu", "Ndung'u Report"), ("elc", "ELC Litigation")],
+        max_length=10,
+        choices=[("ndungu", "Ndung'u Report"), ("elc", "ELC Litigation"), ("gazette", "Kenya Gazette"),
+                 ("all", "Comprehensive Search")],
         default="ndungu",
     )
     matched_parcel = models.ForeignKey(

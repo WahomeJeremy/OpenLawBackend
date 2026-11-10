@@ -1,0 +1,28 @@
+{# Kenya Gazette schedule of notices (shared by the Gazette and comprehensive certificates) #}
+        <table class="cases">
+          <thead><tr><th class="c-no">No.</th><th class="c-case">Parcel and proprietor</th><th class="c-county">County</th><th class="c-decision">Gazette notice</th><th class="c-outcome">Objections</th></tr></thead>
+          {% for m in gazette_rows %}
+          <tbody>
+            <tr>
+              <td>{{ forloop.counter }}</td>
+              <td>{{ m.parcel }}<br><span class="neutral">{{ m.proprietor|default:"—" }}</span></td>
+              <td>{{ m.county|default:"—" }}{% if m.place %}<br>{{ m.place }}{% endif %}</td>
+              <td>No. {{ m.notice_no }}<br>{{ m.notice_date|default:"—" }}</td>
+              <td>{% if m.objection_days %}{{ m.objection_days }} days{% else %}—{% endif %}</td>
+            </tr>
+            <tr>
+              <td></td>
+              <td colspan="4" class="detail">
+                <div>Notice: {{ m.nature|default:"—" }}</div>
+                {% if m.description %}<div>Property: {{ m.description }}</div>{% endif %}
+                {% if m.particulars %}<div>Particulars: {{ m.particulars }}</div>{% endif %}
+                {% if m.court_order %}<div>Court order: {{ m.court_ref }}</div>{% endif %}
+                {% if m.officer %}<div>Issued by: {{ m.officer }}</div>{% endif %}
+                {% if m.revokes %}<div>Revokes Gazette Notice No. {{ m.revokes }}</div>{% endif %}
+                <div>Published in: {{ m.issue }}{% if m.printed_pages %}, page {{ m.printed_pages }}{% endif %}</div>
+              </td>
+            </tr>
+          </tbody>
+          {% endfor %}
+        </table>
+        {% if cert.gazette.truncated %}<p class="scope">Showing the first {{ cert.gazette.matches|length }} of {{ gazette_total }} notices that name {{ subject.ref }}.</p>{% endif %}

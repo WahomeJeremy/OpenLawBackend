@@ -393,3 +393,94 @@ class CitationSearchTests(TestCase):
         self.assertEqual(res.status_code, 200)
         self.assertTrue(data["elc"]["found"])
         self.assertEqual(data["elc"]["match_basis"], "citation")
+
+
+class OutcomeDisplayTests(TestCase):
+    """Outcomes are stored as entered; only their display is tidied, and a printed
+    certificate carries at most 600 characters, clearly marked when it is cut."""
+
+    def test_ordinals_and_title_case_are_tidied_names_are_kept(self):
+        from .services import tidy_outcome
+        raw = ("That The Notice Of Motion Application Dated 26Th August, 2024 Partly Succeeds "
+               "Purely For Purposes Of Preservation Of The Suit Property. B. That There Be An Order For "
+               "Status Quo To Be Maintained By Kimani Until Hearing")
+        out = tidy_outcome(raw, keep={"Kimani"})
+        self.assertTrue(out.startswith("That the notice of motion application dated 26th August, 2024 partly succeeds"))
+        self.assertIn("Suit Property".lower(), out.lower())
+        self.assertIn(". B. That there be an order", out)        # sentence starts keep their capital
+        self.assertIn("by Kimani until hearing", out)             # a party's name keeps its capital
+
+    def test_short_title_case_becomes_sentence_case(self):
+        from .services import tidy_outcome
+        self.assertEqual(tidy_outcome("File Closed"), "File closed")
+        self.assertEqual(tidy_outcome("No Final Orders"), "No final orders")
+
+    def test_ordinary_text_is_left_exactly_as_entered(self):
+        from .services import tidy_outcome
+        for t in ("Allowed", "Dismissed", "Allowed in part", "The Motion partially succeeded and the court "
+                  "granted the following orders: i. The amendments were disallowed and struck out."):
+            self.assertEqual(tidy_outcome(t), t)
+        self.assertEqual(tidy_outcome("  Dismissed \n with  costs "), "Dismissed with costs")
+        self.assertEqual(tidy_outcome(None), "")
+
+    def test_verdict_headline_only_when_the_text_clearly_starts_with_one(self):
+        from .services import outcome_verdict
+        self.assertEqual(outcome_verdict("Allowed"), "Allowed")
+        self.assertEqual(outcome_verdict("Allowed in part with costs"), "Allowed in part")
+        self.assertEqual(outcome_verdict("Struck out. The suit is bad."), "Struck out")
+        self.assertEqual(outcome_verdict("The tenor and import of the Motion is..."), "")
+        self.assertEqual(outcome_verdict("Counterclaim allowed"), "")
+
+    def test_clip_keeps_short_text_and_cuts_long_text_at_a_sentence(self):
+        from .services import MAX_OUTCOME_CHARS, clip_outcome
+        self.assertEqual(clip_outcome("Dismissed"), ("Dismissed", False))
+        long = " ".join(f"Order number {i} is made by the court." for i in range(60))
+        cut, was_cut = clip_outcome(long)
+        self.assertTrue(was_cut)
+        self.assertLessEqual(len(cut), MAX_OUTCOME_CHARS)
+        self.assertTrue(cut.endswith("."))                         # a whole sentence, not mid-word
+        self.assertTrue(long.startswith(cut))                      # a true prefix: nothing reworded
+        # never cut straight after a bare list marker ("... thereon. D.")
+        body = "x" * 540 + " thereon. D. That the parties shall remain in possession " + "y" * 200
+        cut3, _ = clip_outcome(body)
+        self.assertFalse(cut3.rstrip().endswith(" D."))
+        self.assertTrue(cut3.endswith("thereon."))
+        one_run = "word " * 400
+        cut2, cut_flag = clip_outcome(one_run)
+        self.assertTrue(cut_flag)
+        self.assertLessEqual(len(cut2), MAX_OUTCOME_CHARS)
+
+    def test_the_stored_outcome_is_never_changed_only_the_payload(self):
+        from .models import ElcCase
+        from .services import _citation_payload
+        c = ElcCase.objects.create(case_citation="A v B [2025] KEELC 1 (KLR)", outcome_status="File Closed")
+        payload = _citation_payload(c)
+        self.assertEqual(payload["outcome_status"], "File closed")
+        c.refresh_from_db()
+        self.assertEqual(c.outcome_status, "File Closed")
+
+    def test_the_printed_certificate_cuts_a_long_outcome_and_says_so(self):
+        from django.template.loader import render_to_string
+        from ndungu.services import build_combined_certificate, build_pdf_context
+        from .models import ElcCase, ElcCaseIdentifier
+        from .services import find_litigation
+
+        orders = " ".join(f"{i}. The respondent shall do act number {i} within thirty days." for i in range(1, 80))
+        c = ElcCase.objects.create(case_citation="X v Y [2025] KEELC 5 (KLR)", county="Kwale",
+                                   outcome_status="Allowed. " + orders, url_link="https://kenyalaw.org/x")
+        short = ElcCase.objects.create(case_citation="P v Q [2025] KEELC 6 (KLR)", county="Kwale",
+                                       outcome_status="Dismissed")
+        for case in (c, short):
+            ElcCaseIdentifier.objects.create(case=case, raw_identifier="Kwale/Test/1",
+                                             normalized_identifier="KWALE/TEST/1")
+        cert = build_combined_certificate(None, find_litigation("Kwale/Test/1"), "Kwale/Test/1")
+        cert["source"] = "elc"
+        html = render_to_string("ndungu/certificate.html", build_pdf_context(
+            cert, {"searched_parcel_id": "Kwale/Test/1", "certificate_reference": "R",
+                   "generated_display": "10 Nov 2026, 09:00 EAT"}))
+        self.assertIn("Outcome continues", html)
+        self.assertIn("at the source below", html)
+        self.assertNotIn("number 79 within", html)                 # the tail was not printed
+        self.assertIn(">Allowed<", html)                           # the verdict leads the table cell
+        self.assertIn("Dismissed", html)                           # a short outcome is shown whole
+        self.assertEqual(html.count("Outcome continues"), 1)       # only the long one is marked

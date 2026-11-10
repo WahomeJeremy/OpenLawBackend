@@ -158,7 +158,89 @@ def is_case_key(term):
     return bool(_CASE_KEY.match((term or "").strip()))
 
 
+# --------------------------------------------------------------------------- #
+#  Outcome text. The sheet's outcome is the court's own wording -- anything from
+#  "Allowed" to several paragraphs of orders -- so it is stored exactly as entered
+#  and only *displayed* tidied (spacing, capitalisation). It is never summarised.
+# --------------------------------------------------------------------------- #
+MAX_OUTCOME_CHARS = 600  # the most outcome text a printed certificate carries
+
+_ORDINAL = re.compile(r"\b(\d+)(St|Nd|Rd|Th)\b")
+_WORD = re.compile(r"[A-Za-z][A-Za-z'\u2019]*")
+_ALWAYS_CAPITAL = {
+    "January", "February", "March", "April", "May", "June", "July", "August", "September",
+    "October", "November", "December", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday",
+    "Saturday", "Sunday", "Kenya", "Nairobi", "Kajiado", "Machakos", "Kwale", "Mombasa", "County",
+    "Republic", "Constitution", "Court", "Judge", "Registrar", "Land", "Environment", "Act",
+    "Government", "Kshs", "Attorney", "General", "Commission", "Authority", "Council", "Board",
+}
+_VERDICT = re.compile(
+    r"^(allowed in part|partly allowed|partially allowed|allowed|dismissed|struck out|strike out|"
+    r"withdrawn|discharged)\b", re.I)
+
+
+def _is_capitalised(word):
+    return word[0].isupper() and word[1:].islower()
+
+
+def tidy_outcome(text, keep=()):
+    """Display form of an outcome: single spaces, '26Th' -> '26th', and sentence case
+    for text that is entirely Title Case ('File Closed' -> 'File closed'). Names, months
+    and the words in `keep` (the case's own parties / place names) keep their capitals.
+    Text that is not Title Case is left exactly as entered."""
+    t = " ".join((text or "").split())
+    if not t:
+        return ""
+    t = _ORDINAL.sub(lambda m: m.group(1) + m.group(2).lower(), t)
+    words = _WORD.findall(t)
+    n = len(words)
+    capitalised = sum(1 for w in words if _is_capitalised(w) or (len(w) == 1 and w.isupper()))
+    if n < 2 or capitalised / n < (0.75 if n >= 6 else 1.0):
+        return t
+    keep_set = _ALWAYS_CAPITAL | {w for w in keep if _is_capitalised(w)}
+
+    def fix(m):
+        w = m.group(0)
+        if w in keep_set or not _is_capitalised(w):
+            return w
+        starts = m.start() == 0 or re.search(r"[.!?:]\s+$", t[:m.start()])
+        return w if starts else w.lower()
+
+    return _WORD.sub(fix, t)
+
+
+def outcome_verdict(text):
+    """'Allowed' / 'Dismissed' / ... when the outcome clearly begins with one, else ''."""
+    m = _VERDICT.match(text or "")
+    return (m.group(1)[:1].upper() + m.group(1)[1:].lower()) if m else ""
+
+
+def clip_outcome(text, limit=MAX_OUTCOME_CHARS):
+    """(text, was_cut): at most `limit` characters, cut at the last sentence end when
+    there is one in the back part of the window, else at a word. The caller must say
+    that it was cut -- a clipped outcome must never read as the whole of it."""
+    if len(text) <= limit:
+        return text, False
+    cut = text[:limit - 1]
+    # the last sentence end in the back part of the window -- but not a list marker such
+    # as "D." or "(iii);", which would leave the cut hanging on an empty heading
+    for end in sorted((m.start() for m in re.finditer(r"[.;:](?=\s)", cut)), reverse=True):
+        if end < int(limit * 0.4):
+            break
+        if re.search(r"(?:^|[\s(])[A-Za-z0-9ivxIVX]{1,3}$", cut[:end]):
+            continue
+        return cut[:end + 1].rstrip(), True
+    return cut.rsplit(" ", 1)[0].rstrip(",;:") + "\u2026", True
+
+
+def _case_names(case):
+    """Capitalised words the case itself uses (parties, citation, location): kept as written."""
+    blob = " ".join((case.parties or "", case.case_citation or "", case.location_details or ""))
+    return {w for w in _WORD.findall(blob) if _is_capitalised(w)}
+
+
 def _citation_payload(case, matched_identifier="", key_suffix=""):
+    outcome = tidy_outcome(case.outcome_status, keep=_case_names(case))
     return {
         "case_key": f"elc-case:{case.pk}{key_suffix}",
         "case_citation": case.case_citation,
@@ -170,7 +252,8 @@ def _citation_payload(case, matched_identifier="", key_suffix=""):
         "judgment_date": format_decision_date(case.judgment_date),
         "action": case.action,
         "parties": case.parties,
-        "outcome_status": case.outcome_status,
+        "outcome_status": outcome,
+        "outcome_verdict": outcome_verdict(outcome),
     }
 
 

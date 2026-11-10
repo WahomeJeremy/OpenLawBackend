@@ -1,0 +1,27 @@
+{# ELC schedule of cases (shared by the ELC and comprehensive certificates) #}
+        <table class="cases">
+          <thead><tr><th class="c-no">No.</th><th class="c-case">Case and citation</th><th class="c-county">County</th><th class="c-decision">Decision</th><th class="c-outcome">Outcome</th></tr></thead>
+          {% for m in elc_rows %}
+          <tbody>
+            <tr>
+              <td>{{ forloop.counter }}</td>
+              <td>{{ m.title }}{% if m.neutral %}<br><span class="neutral">{{ m.neutral }}</span>{% endif %}</td>
+              <td>{{ m.county|default:"—" }}</td>
+              <td>{{ m.action|default:"—" }}{% if m.decision_date %}<br>{{ m.decision_date }}{% endif %}</td>
+              <td>{% if m.outcome_long %}{{ m.outcome_head }}{% else %}{{ m.outcome_status|default:"—" }}{% endif %}</td>
+            </tr>
+            {% if m.parties or m.url_link or m.outcome_long %}
+            <tr>
+              <td></td>
+              <td colspan="4" class="detail">
+                {% if m.outcome_long %}<div>Outcome: {{ m.outcome_cut }}{% if m.outcome_truncated %} <em>[Outcome continues &mdash; see the full judgment{% if m.url_link %} at the source below{% endif %}.]</em>{% endif %}</div>{% endif %}
+                {% if m.parties %}<div>Parties: {{ m.parties }}</div>{% endif %}
+                {% if m.url_link %}<div>Source: <a href="{{ m.url_link }}">{{ m.source_display }}</a></div>{% endif %}
+              </td>
+            </tr>
+            {% endif %}
+          </tbody>
+          {% endfor %}
+        </table>
+        {% if cert.elc.truncated %}<p class="scope">Showing the {{ cert.elc.matches|length }} most recent of {{ elc_total }} cases that name {{ subject.ref }}.</p>{% endif %}
+        {% if cert.review %}<p class="scope">Confirmed by Landledger manual review (ref. {{ cert.review.review_reference }}, {{ cert.review.reviewed_display }}).</p>{% endif %}

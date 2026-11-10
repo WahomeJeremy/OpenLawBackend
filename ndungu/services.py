@@ -401,7 +401,9 @@ def _combined_summary(ndungu_found, elc_found, ndungu_cert, litigation_info):
     return " · ".join(parts)
 
 
-def build_combined_certificate(parcel, litigation_info, shown_id, ndungu_suggestions=0):
+def build_combined_certificate(parcel, litigation_info, shown_id, ndungu_suggestions=0,
+                               gazette_info=None, ndungu_candidates=None, ndungu_selected=False,
+                               ndungu_declined=0):
     """Combine a (possibly absent) Ndung'u match with (possibly absent) ELC
     litigation into ONE certificate payload -- our encumbrance verdict is now
     Ndung'u OR ELC (LR conversion stays separate, pure reference data).
@@ -429,6 +431,10 @@ def build_combined_certificate(parcel, litigation_info, shown_id, ndungu_suggest
             **({"also_recorded_as": ndungu_cert["overview"]["also_recorded_as"]}
                if "also_recorded_as" in ndungu_cert["overview"] else {}),
         }
+        if ndungu_selected:
+            # Matched on a name and chosen by the user from the possible matches offered --
+            # not an exact match on the term searched, and the certificate says so.
+            ndungu_section["selected_from_possible"] = True
     else:
         nil = build_nil_certificate(overview_parcel)
         ndungu_section = {
@@ -441,6 +447,12 @@ def build_combined_certificate(parcel, litigation_info, shown_id, ndungu_suggest
             # shown on this journey -- only counted, so the ELC result can point
             # the user to them.
             ndungu_section["suggestions"] = ndungu_suggestions
+            if ndungu_declined:
+                ndungu_section["possible_declined"] = ndungu_declined   # offered, and not selected
+            if ndungu_candidates:
+                # The comprehensive report lists them, as possible (unconfirmed) matches:
+                # it must never say "no record" while a near-match exists.
+                ndungu_section["candidates"] = ndungu_candidates
 
     elc_section = (
         {"found": True, "matches": litigation_info["matches"],
@@ -453,6 +465,22 @@ def build_combined_certificate(parcel, litigation_info, shown_id, ndungu_suggest
     # When the ELC index was last refreshed (the modal's disclaimer dates it, not the search).
     elc_section["index_as_of"] = elc_index_stats()["as_of"]
 
+    # Kenya Gazette notices: a third, independent dataset (never part of the
+    # Ndung'u-OR-ELC encumbrance verdict -- a published notice is not a finding).
+    from gazette.services import gazette_index_stats, nil_statement as gazette_nil
+
+    gazette_section = (
+        {"found": True, "matches": gazette_info["matches"],
+         "disclaimer": gazette_info["disclaimer"],
+         "match_basis": gazette_info.get("match_basis", "parcel"),
+         "total": gazette_info.get("total", len(gazette_info["matches"])),
+         "truncated": gazette_info.get("truncated", False)} if gazette_info else
+        {"found": False, "nil_statement": gazette_nil(overview_parcel)}
+    )
+    gstats = gazette_index_stats()
+    gazette_section["index_as_of"] = gstats["as_of"]
+    gazette_section["index_issues"] = gstats["issues"]
+
     return {
         "status": overall_status,
         "overview": {
@@ -462,6 +490,7 @@ def build_combined_certificate(parcel, litigation_info, shown_id, ndungu_suggest
         },
         "ndungu": ndungu_section,
         "elc": elc_section,
+        "gazette": gazette_section,
         "disclaimer": DISCLAIMER,
     }
 
@@ -496,7 +525,7 @@ def build_nil_certificate(searched_id):
 # --------------------------------------------------------------------------- #
 #  Audit ledger
 # --------------------------------------------------------------------------- #
-DATASET_SOURCES = ("ndungu", "elc")
+DATASET_SOURCES = ("ndungu", "elc", "gazette", "all")
 
 
 def clean_source(raw):
@@ -509,7 +538,12 @@ def source_status(combined, source):
     """Verdict for ONE dataset. The combined payload's `status` is Ndung'u OR
     ELC; a certificate that is exclusively about one dataset must not be
     reported 'found' because of the other."""
-    found = combined["elc" if source == "elc" else "ndungu"]["found"]
+    if source == "all":   # the comprehensive search is "found" when ANY dataset has a record
+        found = any(combined[k]["found"] for k in ("ndungu", "elc", "gazette"))
+        if not found and combined["ndungu"].get("candidates"):
+            return "suggestions"   # nothing confirmed, but possible Ndung'u matches were listed
+    else:
+        found = combined[source if source in ("elc", "gazette") else "ndungu"]["found"]
     return "encumbrance_found" if found else "no_encumbrance"
 
 
@@ -578,9 +612,13 @@ _NEUTRAL_CITATION = re.compile(r"^(.*?)\s*(\[\d{4}\].*)$", re.S)
 def elc_rows(matches):
     """ELC matches prepared for the schedule table: the case title and its
     neutral citation ('[2015] KEELC 728 (KLR)') on separate lines."""
+    from litigation.services import clip_outcome
+
     rows = []
     for m in matches:
         cit = (m.get("case_citation") or "").replace("\xa0", " ").strip()
+        outcome = (m.get("outcome_status") or "").strip()
+        outcome_cut, outcome_truncated = clip_outcome(outcome)
         mo = _NEUTRAL_CITATION.match(cit)
         title, neutral = (mo.group(1), mo.group(2)) if mo and mo.group(1) else (cit, "")
         rows.append({
@@ -589,7 +627,10 @@ def elc_rows(matches):
             "neutral": neutral,
             "county": m.get("county") or (m.get("court_station") or "").title(),
             "decision_date": m.get("judgment_date", ""),  # already tidied by litigation.services
-            "outcome_long": len((m.get("outcome_status") or "").strip()) > LONG_OUTCOME,
+            "outcome_long": len(outcome) > LONG_OUTCOME,
+            "outcome_head": m.get("outcome_verdict") or "See outcome below",
+            "outcome_cut": outcome_cut,
+            "outcome_truncated": outcome_truncated,
             "outcome_lead": _outcome_lead(m.get("outcome_status")),
             "source_display": re.sub(r"^https?://", "", m.get("url_link") or ""),
         })
@@ -626,6 +667,13 @@ def pdf_filename(cert, searched, source):
     if source == "elc":
         term, kind = searched, ("Litigation_Found" if cert["elc"]["found"] else "No_Record")
         prefix = "Litigation_Search_Certificate"
+    elif source == "gazette":
+        term, kind = searched, ("Notice_Found" if cert["gazette"]["found"] else "No_Record")
+        prefix = "Gazette_Search_Certificate"
+    elif source == "all":
+        any_found = any(cert[k]["found"] for k in ("ndungu", "elc", "gazette"))
+        term, kind = searched, ("Records_Found" if any_found else "No_Record")
+        prefix = "Comprehensive_Search_Certificate"
     else:
         term = cert["overview"]["parcel"]
         kind = "Adverse_Record_Found" if cert["ndungu"]["found"] else "No_Adverse_Record"
@@ -759,6 +807,44 @@ def build_pdf_context(cert, meta):
         ctx["elc_total"] = cert["elc"].get("total", len(cert["elc"].get("matches", [])))
         ctx["index"] = elc_index_stats()
         ctx["links"] = contact_links(ref, "request a manual review")
+    elif source == "all":
+        from gazette.services import gazette_index_stats
+
+        nd, elc, gz = cert["ndungu"], cert["elc"], cert["gazette"]
+        elc_n = elc.get("total", len(elc.get("matches", []))) if elc["found"] else 0
+        gz_n = gz.get("total", len(gz.get("matches", []))) if gz["found"] else 0
+        nd_n = len(nd["tier_b_timeline"]) if nd["found"] else 0
+        possible = nd.get("candidates") or []
+        nd_result = (f"{nd_n} {'entry' if nd_n == 1 else 'entries'} found" + (" (selected)" if nd.get("selected_from_possible") else "")
+                     if nd["found"]
+                     else f"{len(possible)} possible {'match' if len(possible) == 1 else 'matches'}" if possible
+                     else "No record")
+        ctx["ndungu_possible"] = 0 if nd["found"] else len(possible)
+        ctx["sources"] = [
+            {"name": "Ndung\u2019u Report", "count": nd_n, "shown": nd_n if not possible or nd["found"] else "\u2014",
+             "result": nd_result},
+            {"name": "ELC litigation", "count": elc_n, "shown": elc_n,
+             "result": f"{elc_n} {'case' if elc_n == 1 else 'cases'} found" if elc["found"] else "No record"},
+            {"name": "Kenya Gazette", "count": gz_n, "shown": gz_n,
+             "result": f"{gz_n} {'notice' if gz_n == 1 else 'notices'} found" if gz["found"] else "No record"},
+        ]
+        ctx["sources_found"] = sum(1 for s in ctx["sources"] if s["count"])
+        ctx["elc_rows"] = elc_rows(elc.get("matches", [])) if elc["found"] else []
+        ctx["elc_total"] = elc_n
+        ctx["gazette_rows"] = gz.get("matches", []) if gz["found"] else []
+        ctx["gazette_total"] = gz_n
+        ctx["elc_index"] = elc_index_stats()
+        ctx["gazette_index"] = gazette_index_stats()
+        if nd["found"]:
+            ctx["pages_ref"] = report_pages(nd["tier_b_timeline"])
+        ctx["links"] = contact_links(ref, "ask about this certificate")
+    elif source == "gazette":
+        from gazette.services import gazette_index_stats
+
+        ctx["gazette_rows"] = cert["gazette"].get("matches", [])
+        ctx["gazette_total"] = cert["gazette"].get("total", len(ctx["gazette_rows"]))
+        ctx["index"] = gazette_index_stats()
+        ctx["links"] = contact_links(ref, "ask about this certificate")
     elif cert["ndungu"]["found"]:
         ctx["pages_ref"] = report_pages(cert["ndungu"]["tier_b_timeline"])
         ctx["links"] = contact_links(ref, "request a copy of the relevant report page")

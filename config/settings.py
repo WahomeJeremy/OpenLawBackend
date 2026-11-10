@@ -37,6 +37,7 @@ INSTALLED_APPS = [
     "ndungu",
     "conversions",
     "litigation",
+    "gazette",
     "payments",
 ]
 
