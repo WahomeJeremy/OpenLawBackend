@@ -87,9 +87,10 @@ class FindLitigationPayloadTests(TestCase):
         from .services import SHEET_COUNTIES, SHEET_EXPORT_URLS
 
         by_county = dict(zip(SHEET_COUNTIES, SHEET_EXPORT_URLS))
-        self.assertEqual(list(by_county), ["Nairobi", "Kajiado", "Machakos", "Kwale"])
+        self.assertEqual(list(by_county), ["Nairobi", "Kajiado", "Machakos", "Kwale", "Kiambu"])
         self.assertTrue(by_county["Machakos"].endswith("Form%20Responses%203"))
         self.assertTrue(by_county["Kwale"].endswith("Form%20Responses%204"))
+        self.assertTrue(by_county["Kiambu"].endswith("Form%20Responses%205"))
 
 
 class ManualReviewWorkflowTests(TestCase):
@@ -484,3 +485,54 @@ class OutcomeDisplayTests(TestCase):
         self.assertIn(">Allowed<", html)                           # the verdict leads the table cell
         self.assertIn("Dismissed", html)                           # a short outcome is shown whole
         self.assertEqual(html.count("Outcome continues"), 1)       # only the long one is marked
+
+
+class DuplicateRowsKeepEveryParcelTests(TestCase):
+    """A case entered on two rows (sometimes with different parcels) must stay findable by all of them."""
+
+    IDS = "Title/Plot/Certificate/Allotment/Deed Plan Number"
+
+    def _row(self, parcels, cite="Dup v Case [2025] KEELC 77 (KLR)", **kw):
+        row = {"Case Citation": cite, "URL Link": "https://x.org/a", "Court Station": "",
+               "Judgement/Ruling Date": "19 December 2025", "Action": "Ruling", "Parties": "Dup; Case",
+               "Location Details": "Thika", "Case Outcome": "Allowed", "Timestamp": "11/13/2026 10:27:19",
+               self.IDS: parcels}
+        row.update(kw)
+        return row
+
+    def _sync(self, *tabs):
+        from unittest.mock import patch
+
+        from django.core.management import call_command
+
+        from .management.commands.sync_elc_litigation import Command
+        padded = list(tabs) + [[]] * (5 - len(tabs))
+        with patch.object(Command, "_fetch_rows", side_effect=padded):
+            call_command("sync_elc_litigation", verbosity=0)
+
+    def _parcels(self):
+        from .models import ElcCase
+        return set(ElcCase.objects.get(case_citation__startswith="Dup v Case")
+                   .identifiers.values_list("normalized_identifier", flat=True))
+
+    def test_two_rows_for_one_case_keep_the_parcels_of_both(self):
+        from .models import ElcCase
+        self._sync([self._row("Thika/Municipality/441; Ruiru/Block 2/10"),
+                    self._row("Kiambaa/Kanunga/1038")])             # the second row has other parcels
+        self.assertEqual(ElcCase.objects.filter(case_citation__startswith="Dup v Case").count(), 1)
+        self.assertEqual(self._parcels(), {"THIKA/MUNICIPALITY/441", "RUIRU/BLOCK 2/10", "KIAMBAA/KANUNGA/1038"})
+
+    def test_the_same_case_on_two_tabs_keeps_the_parcels_of_both_tabs(self):
+        self._sync([self._row("A/B/1")], [], [self._row("C/D/2")])
+        self.assertEqual(self._parcels(), {"A/B/1", "C/D/2"})
+
+    def test_a_later_sync_still_replaces_the_list_so_corrections_are_picked_up(self):
+        self._sync([self._row("A/B/1; E/F/3")])
+        self.assertEqual(self._parcels(), {"A/B/1", "E/F/3"})
+        self._sync([self._row("A/B/1")])                            # the sheet was corrected
+        self.assertEqual(self._parcels(), {"A/B/1"})
+
+    def test_a_new_kiambu_row_is_loaded_with_its_county(self):
+        from .models import ElcCase
+        self._sync([], [], [], [], [self._row("Thika/Municipality/441")])
+        self.assertEqual(ElcCase.objects.get(case_citation__startswith="Dup v Case").county, "Kiambu")

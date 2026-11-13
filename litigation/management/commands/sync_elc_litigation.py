@@ -1,8 +1,9 @@
 """Sync ELC cases from the live 'INPUT FORM 1 (Responses)' Google Sheet.
 
-The workbook has four response tabs (Nairobi, Kajiado, Machakos, Kwale) -- all
-real, independent case logs, not duplicates -- so every tab is fetched and
-merged into the same ElcCase table, keyed on case_citation.
+The workbook has five response tabs (Nairobi, Kajiado, Machakos, Kwale, Kiambu) --
+all real, independent case logs, not duplicates -- so every tab is fetched and
+merged into the same ElcCase table, keyed on case_citation. A case entered on
+more than one row keeps the parcel numbers of ALL its rows.
 
 The sheet is edited by volunteers throughout the day, so this command is
 designed to be re-run on a schedule (Heroku Scheduler, daily) rather than run
@@ -87,6 +88,10 @@ class Command(BaseCommand):
                     skipped += 1
                     continue
                 citation = citation[:ElcCase._meta.get_field("case_citation").max_length]
+                # The same case is sometimes entered twice (even with different parcel lists). The
+                # first row of a run replaces the identifiers left by the previous sync; later rows
+                # for the same case ADD theirs, so no parcel number is lost.
+                repeated = citation in seen_citations
                 seen_citations.add(citation)
 
                 case, was_created = ElcCase.objects.update_or_create(
@@ -108,7 +113,8 @@ class Command(BaseCommand):
 
                 pairs = split_identifiers(row.get(id_col))
                 with transaction.atomic():
-                    case.identifiers.all().delete()
+                    if not repeated:
+                        case.identifiers.all().delete()
                     for raw_id, normalized in pairs:
                         ElcCaseIdentifier.objects.get_or_create(
                             case=case, normalized_identifier=normalized,
