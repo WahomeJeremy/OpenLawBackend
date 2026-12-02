@@ -403,7 +403,7 @@ def _combined_summary(ndungu_found, elc_found, ndungu_cert, litigation_info):
 
 def build_combined_certificate(parcel, litigation_info, shown_id, ndungu_suggestions=0,
                                gazette_info=None, ndungu_candidates=None, ndungu_selected=False,
-                               ndungu_declined=0):
+                               ndungu_declined=0, eacc_info=None):
     """Combine a (possibly absent) Ndung'u match with (possibly absent) ELC
     litigation into ONE certificate payload -- our encumbrance verdict is now
     Ndung'u OR ELC (LR conversion stays separate, pure reference data).
@@ -481,6 +481,22 @@ def build_combined_certificate(parcel, litigation_info, shown_id, ndungu_suggest
     gazette_section["index_as_of"] = gstats["as_of"]
     gazette_section["index_issues"] = gstats["issues"]
 
+    # EACC / KACC annual-report records: a fourth independent dataset (what the Commission
+    # reported, never part of the Ndung'u-OR-ELC verdict).
+    from eacc.services import eacc_index_stats, nil_statement as eacc_nil
+
+    eacc_section = (
+        {"found": True, "matches": eacc_info["matches"],
+         "disclaimer": eacc_info["disclaimer"],
+         "match_basis": eacc_info.get("match_basis", "parcel"),
+         "total": eacc_info.get("total", len(eacc_info["matches"])),
+         "truncated": eacc_info.get("truncated", False)} if eacc_info else
+        {"found": False, "nil_statement": eacc_nil(overview_parcel)}
+    )
+    estats = eacc_index_stats()
+    eacc_section["index_as_of"] = estats["as_of"]
+    eacc_section["index_reports"] = estats["reports"]
+
     return {
         "status": overall_status,
         "overview": {
@@ -491,6 +507,7 @@ def build_combined_certificate(parcel, litigation_info, shown_id, ndungu_suggest
         "ndungu": ndungu_section,
         "elc": elc_section,
         "gazette": gazette_section,
+        "eacc": eacc_section,
         "disclaimer": DISCLAIMER,
     }
 
@@ -525,7 +542,7 @@ def build_nil_certificate(searched_id):
 # --------------------------------------------------------------------------- #
 #  Audit ledger
 # --------------------------------------------------------------------------- #
-DATASET_SOURCES = ("ndungu", "elc", "gazette", "all")
+DATASET_SOURCES = ("ndungu", "elc", "gazette", "eacc", "all")
 
 
 def clean_source(raw):
@@ -539,11 +556,11 @@ def source_status(combined, source):
     ELC; a certificate that is exclusively about one dataset must not be
     reported 'found' because of the other."""
     if source == "all":   # the comprehensive search is "found" when ANY dataset has a record
-        found = any(combined[k]["found"] for k in ("ndungu", "elc", "gazette"))
+        found = any(combined[k]["found"] for k in ("ndungu", "elc", "gazette", "eacc"))
         if not found and combined["ndungu"].get("candidates"):
             return "suggestions"   # nothing confirmed, but possible Ndung'u matches were listed
     else:
-        found = combined[source if source in ("elc", "gazette") else "ndungu"]["found"]
+        found = combined[source if source in ("elc", "gazette", "eacc") else "ndungu"]["found"]
     return "encumbrance_found" if found else "no_encumbrance"
 
 
@@ -670,8 +687,11 @@ def pdf_filename(cert, searched, source):
     elif source == "gazette":
         term, kind = searched, ("Notice_Found" if cert["gazette"]["found"] else "No_Record")
         prefix = "Gazette_Search_Certificate"
+    elif source == "eacc":
+        term, kind = searched, ("Record_Found" if cert["eacc"]["found"] else "No_Record")
+        prefix = "EACC_Search_Certificate"
     elif source == "all":
-        any_found = any(cert[k]["found"] for k in ("ndungu", "elc", "gazette"))
+        any_found = any(cert[k]["found"] for k in ("ndungu", "elc", "gazette", "eacc"))
         term, kind = searched, ("Records_Found" if any_found else "No_Record")
         prefix = "Comprehensive_Search_Certificate"
     else:
@@ -808,9 +828,11 @@ def build_pdf_context(cert, meta):
         ctx["index"] = elc_index_stats()
         ctx["links"] = contact_links(ref, "request a manual review")
     elif source == "all":
+        from eacc.services import eacc_index_stats
         from gazette.services import gazette_index_stats
 
-        nd, elc, gz = cert["ndungu"], cert["elc"], cert["gazette"]
+        nd, elc, gz, ea = cert["ndungu"], cert["elc"], cert["gazette"], cert["eacc"]
+        ea_n = ea.get("total", len(ea.get("matches", []))) if ea["found"] else 0
         elc_n = elc.get("total", len(elc.get("matches", []))) if elc["found"] else 0
         gz_n = gz.get("total", len(gz.get("matches", []))) if gz["found"] else 0
         nd_n = len(nd["tier_b_timeline"]) if nd["found"] else 0
@@ -827,16 +849,28 @@ def build_pdf_context(cert, meta):
              "result": f"{elc_n} {'case' if elc_n == 1 else 'cases'} found" if elc["found"] else "No record"},
             {"name": "Kenya Gazette", "count": gz_n, "shown": gz_n,
              "result": f"{gz_n} {'notice' if gz_n == 1 else 'notices'} found" if gz["found"] else "No record"},
+            {"name": "EACC reports", "count": ea_n, "shown": ea_n,
+             "result": f"{ea_n} {'record' if ea_n == 1 else 'records'} found" if ea["found"] else "No record"},
         ]
         ctx["sources_found"] = sum(1 for s in ctx["sources"] if s["count"])
         ctx["elc_rows"] = elc_rows(elc.get("matches", [])) if elc["found"] else []
         ctx["elc_total"] = elc_n
         ctx["gazette_rows"] = gz.get("matches", []) if gz["found"] else []
         ctx["gazette_total"] = gz_n
+        ctx["eacc_rows"] = ea.get("matches", []) if ea["found"] else []
+        ctx["eacc_total"] = ea_n
+        ctx["eacc_index"] = eacc_index_stats()
         ctx["elc_index"] = elc_index_stats()
         ctx["gazette_index"] = gazette_index_stats()
         if nd["found"]:
             ctx["pages_ref"] = report_pages(nd["tier_b_timeline"])
+        ctx["links"] = contact_links(ref, "ask about this certificate")
+    elif source == "eacc":
+        from eacc.services import eacc_index_stats
+
+        ctx["eacc_rows"] = cert["eacc"].get("matches", [])
+        ctx["eacc_total"] = cert["eacc"].get("total", len(ctx["eacc_rows"]))
+        ctx["index"] = eacc_index_stats()
         ctx["links"] = contact_links(ref, "ask about this certificate")
     elif source == "gazette":
         from gazette.services import gazette_index_stats

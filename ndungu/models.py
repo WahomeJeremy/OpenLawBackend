@@ -133,7 +133,7 @@ class CertificateLog(models.Model):
     # verify page words its status per dataset, so the ledger has to remember it.
     dataset_source = models.CharField(
         max_length=10,
-        choices=[("ndungu", "Ndung'u Report"), ("elc", "ELC Litigation"), ("gazette", "Kenya Gazette"),
+        choices=[("ndungu", "Ndung'u Report"), ("elc", "ELC Litigation"), ("gazette", "Kenya Gazette"), ("eacc", "EACC Reports"),
                  ("all", "Comprehensive Search")],
         default="ndungu",
     )

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>{% if cert.source == 'all' %}Comprehensive Search Certificate{% elif cert.source == 'gazette' %}Kenya Gazette Search Certificate{% elif cert.source == 'elc' %}Property Litigation Search Certificate{% else %}Certificate of Search on the Ndung'u Report{% endif %} — {{ meta.searched_parcel_id }}</title>
+<title>{% if cert.source == 'all' %}Comprehensive Search Certificate{% elif cert.source == 'gazette' %}Kenya Gazette Search Certificate{% elif cert.source == 'eacc' %}Anti-Corruption Records Search Certificate{% elif cert.source == 'elc' %}Property Litigation Search Certificate{% else %}Certificate of Search on the Ndung'u Report{% endif %} — {{ meta.searched_parcel_id }}</title>
 <style>
   /* Didact Gothic (Regular only -- the face used in the approved certificate
      designs) is bundled so the PDF never depends on a network fetch.
@@ -20,14 +20,14 @@
       width: 50%; vertical-align: top; padding-top: 9pt; margin-top: 24pt;
       border-top: 0.8pt solid #1F2A44;
       font-family: "Didact Gothic", "Avenir Next", "Helvetica Neue", Arial, sans-serif;
-      font-size: {% if cert.source == 'elc' or cert.source == 'gazette' or cert.source == 'all' %}9pt{% else %}9.75pt{% endif %}; color: #1F2A44;
+      font-size: {% if cert.source == 'elc' or cert.source == 'gazette' or cert.source == 'eacc' or cert.source == 'all' %}9pt{% else %}9.75pt{% endif %}; color: #1F2A44;
     }
     @bottom-right {
       content: "Page " counter(page) " of " counter(pages);
       width: 50%; vertical-align: top; padding-top: 9pt; margin-top: 24pt; text-align: right;
       border-top: 0.8pt solid #1F2A44;
       font-family: "Didact Gothic", "Avenir Next", "Helvetica Neue", Arial, sans-serif;
-      font-size: {% if cert.source == 'elc' or cert.source == 'gazette' or cert.source == 'all' %}9pt{% else %}9.75pt{% endif %}; color: #1F2A44;
+      font-size: {% if cert.source == 'elc' or cert.source == 'gazette' or cert.source == 'eacc' or cert.source == 'all' %}9pt{% else %}9.75pt{% endif %}; color: #1F2A44;
     }
   }
   * { box-sizing: border-box; font-weight: 400; }
@@ -199,7 +199,7 @@
   table.cg .fv.new { color: #1C1F29; }
 </style>
 </head>
-<body class="{% if cert.source == 'elc' or cert.source == 'gazette' or cert.source == 'all' %}elc{% endif %}">
+<body class="{% if cert.source == 'elc' or cert.source == 'gazette' or cert.source == 'eacc' or cert.source == 'all' %}elc{% endif %}">
   <div class="frame"></div>
 
   <table class="top"><tr>
@@ -213,7 +213,10 @@
 
   {% if cert.source == 'all' %}
     <h1 class="title">Comprehensive Search Certificate</h1>
-    <p class="subtitle">A search of the Ndung&rsquo;u Report, reported decisions of the Environment and Land Court and land notices in the Kenya Gazette, as indexed by Landledger, for records relating to:</p>
+    <p class="subtitle">A search of the Ndung&rsquo;u Report, reported decisions of the Environment and Land Court, land notices in the Kenya Gazette and the published anti-corruption investigation and recovery records, as indexed by Landledger, for records relating to:</p>
+  {% elif cert.source == 'eacc' %}
+    <h1 class="title">Anti-Corruption Records Search Certificate</h1>
+    <p class="subtitle">A search of the published anti-corruption investigation and recovery records for records relating to:</p>
   {% elif cert.source == 'gazette' %}
     <h1 class="title">Kenya Gazette Search Certificate</h1>
     <p class="subtitle">A search of land notices published in the Kenya Gazette for records relating to:</p>
@@ -233,7 +236,7 @@
       <div class="m"><span class="k">Reference</span><span class="v">{{ meta.certificate_reference }}</span></div>
       <div class="m"><span class="k">Generated</span><span class="v">{{ meta.generated_display }}</span></div>
     </div>
-  {% elif cert.source == 'elc' or cert.source == 'gazette' or cert.source == 'all' %}
+  {% elif cert.source == 'elc' or cert.source == 'gazette' or cert.source == 'eacc' or cert.source == 'all' %}
     <div class="meta three">
       <div class="m"><span class="k">Search reference</span><span class="v ref">{{ meta.searched_parcel_id|default:"—" }}</span></div>
       <div class="m"><span class="k">Certificate reference</span><span class="v">{{ meta.certificate_reference }}</span></div>
@@ -325,15 +328,70 @@
       {% endif %}
     </div>
 
+    <div class="section">
+      <h2 class="sec">4. Anti-corruption records</h2>
+      {% if cert.eacc.found %}
+        {% include "ndungu/_eacc_schedule.html" %}
+      {% else %}
+        <div class="nil">Nil &mdash; no record against {{ subject.ref }} in the indexed anti-corruption records.</div>
+      {% endif %}
+    </div>
+
   {% include "ndungu/_conversion.html" %}
 
     <div class="section disc">
       <div class="disc-rule"></div>
       <h2 class="sec">Disclaimer</h2>
       <ol class="disclaimer">
-        <li>1. Results are based on the Report of the Commission of Inquiry into the Illegal/Irregular Allocation of Public Land (2004), reported decisions of the Environment and Land Court{% if elc_index.as_of %} (indexed as of {{ elc_index.as_of }}){% endif %} and land notices in the Kenya Gazette ({{ gazette_index.issues_display|default:"issues indexed" }}){% if gazette_index.as_of %} (indexed as of {{ gazette_index.as_of }}){% endif %}, as indexed by Landledger Ltd. Other sources and issues are not searched.</li>
+        <li>1. Results are based on the Report of the Commission of Inquiry into the Illegal/Irregular Allocation of Public Land (2004), reported decisions of the Environment and Land Court{% if elc_index.as_of %} (indexed as of {{ elc_index.as_of }}){% endif %} land notices in the Kenya Gazette ({{ gazette_index.issues_display|default:"issues indexed" }}){% if gazette_index.as_of %} (indexed as of {{ gazette_index.as_of }}){% endif %} and the published anti-corruption investigation and recovery records{% if eacc_index.as_of %} (indexed as of {{ eacc_index.as_of }}){% endif %}, as indexed by Landledger Ltd. Other sources and issues are not searched.</li>
         <li>2. A record in any of these sources is reference information and is not, by itself, a finding of encumbrance; the absence of a record does not mean a title is sound. This search complements, but does not replace, an official Lands Registry search, and does not constitute legal advice. For legal advice, please consult an advocate.</li>
-        {% if cert.elc.match_basis == 'parties' or cert.gazette.match_basis == 'proprietor' or cert.ndungu.candidates or cert.ndungu.selected_from_possible %}<li>3. Some results match names only, and possible matches are not confirmed findings. Different people or entities can share a name; confirm that each case, notice or record concerns the party you mean.</li>{% endif %}
+        {% if cert.elc.match_basis == 'parties' or cert.gazette.match_basis == 'proprietor' or cert.eacc.match_basis == 'name' or cert.ndungu.candidates or cert.ndungu.selected_from_possible %}<li>3. Some results match names only, and possible matches are not confirmed findings. Different people or entities can share a name; confirm that each case, notice or record concerns the party you mean.</li>{% endif %}
+      </ol>
+    </div>
+
+  {% elif cert.source == 'eacc' %}
+  {# ===================== EACC annual reports ===================== #}
+    {% if cert.eacc.found %}
+      <table class="banner found h3"><tr>
+        <td class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5 22 20.5H2z"/><path d="M12 10v5"/><circle cx="12" cy="17.8" r="0.5" fill="currentColor"/></svg></td>
+        <td class="body">
+          <div class="eyebrow">Search result</div>
+          <div class="t sentence">Anti-corruption record found</div>
+          <div class="s">{% if cert.eacc.match_basis == 'notice' %}The record searched is on file in the anti-corruption records index.{% else %}{{ subject.lead }} is named in anti-corruption records on record.{% endif %}</div>
+        </td>
+        <td class="count"><div class="in"><div class="n">{{ eacc_total }}</div><div class="c">{{ eacc_total|pluralize:"Record,Records" }}</div></div></td>
+      </tr></table>
+
+      <div class="section">
+        <h2 class="sec">Schedule of records</h2>
+        {% include "ndungu/_eacc_schedule.html" %}
+      </div>
+    {% else %}
+      <table class="banner none h4"><tr>
+        <td class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5M7.5 10.5h6"/></svg></td>
+        <td class="body">
+          <div class="eyebrow">Search result</div>
+          <div class="t sentence">No anti-corruption record found</div>
+          <div class="s">No entry in the anti-corruption records indexed by Landledger Ltd names {{ subject.ref }}.</div>
+        </td>
+        <td class="count"><div class="in"><div class="n">0</div><div class="c">Records</div></div></td>
+      </tr></table>
+
+      <div class="section">
+        <h2 class="sec">Schedule of records</h2>
+        <div class="nil">Nil &mdash; no record against {{ subject.ref }} in the indexed anti-corruption records.</div>
+      </div>
+    {% endif %}
+
+  {% include "ndungu/_conversion.html" %}
+
+    <div class="section disc">
+      <div class="disc-rule"></div>
+      <h2 class="sec">Disclaimer</h2>
+      <ol class="disclaimer">
+        <li>1. Results are based on the published anti-corruption investigation and recovery records ({{ index.count }} entries from {{ index.reports|length }} reports) currently indexed by Landledger Ltd{% if index.as_of %} as of {{ index.as_of }}{% endif %}. Other reports are not searched.</li>
+        <li>2. A report entry records what the authority reported (an inquiry, a suit, a preservation order). It is not, by itself, a finding that the land is unlawfully held, and the absence of an entry does not mean a title is sound. This search complements, but does not replace, an official Lands Registry search, and does not constitute legal advice. For legal advice, please consult an advocate.</li>
+        <li>3. Entries are summarised from the published reports; the report itself is the authoritative text.{% if cert.eacc.match_basis == 'name' %} This result matches names only. Different people or entities can share a name; confirm that each entry concerns the party you mean.{% endif %}</li>
       </ol>
     </div>
 

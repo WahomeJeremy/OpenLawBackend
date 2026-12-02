@@ -38,6 +38,7 @@ INSTALLED_APPS = [
     "conversions",
     "litigation",
     "gazette",
+    "eacc",
     "payments",
 ]
 

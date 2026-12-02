@@ -1,0 +1,25 @@
+{# EACC / KACC annual-report schedule (shared by the EACC and comprehensive certificates) #}
+        <table class="cases">
+          <thead><tr><th class="c-no">No.</th><th class="c-case">Parcel and party</th><th class="c-county">County</th><th class="c-decision">Action taken</th><th class="c-outcome">Value (KES)</th></tr></thead>
+          {% for m in eacc_rows %}
+          <tbody>
+            <tr>
+              <td>{{ forloop.counter }}</td>
+              <td>{{ m.parcel }}<br><span class="neutral">{{ m.party|default:"—" }}</span></td>
+              <td>{{ m.county|default:"—" }}</td>
+              <td>{{ m.action|default:"—" }}</td>
+              <td>{{ m.value_kes|default:"—" }}</td>
+            </tr>
+            <tr>
+              <td></td>
+              <td colspan="4" class="detail">
+                {% if m.institution %}<div>Institution: {{ m.institution }}</div>{% endif %}
+                {% if m.description %}<div>Report entry: {{ m.description }}</div>{% endif %}
+                {% if m.notes %}<div>Note: {{ m.notes }}</div>{% endif %}
+                <div>Published in: {{ m.report_name }}{% if m.report_pages %}, page {{ m.report_pages }}{% endif %}{% if m.source_table %} ({{ m.source_table }}){% endif %}</div>
+              </td>
+            </tr>
+          </tbody>
+          {% endfor %}
+        </table>
+        {% if cert.eacc.truncated %}<p class="scope">Showing the first {{ cert.eacc.matches|length }} of {{ eacc_total }} records that name {{ subject.ref }}.</p>{% endif %}

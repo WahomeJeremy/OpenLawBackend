@@ -1,0 +1,71 @@
+from django.test import TestCase
+from rest_framework.test import APIClient
+
+from .models import EaccRecord
+from .services import encode_keys, find_eacc, parcel_keys
+
+
+def make(cid, parcel, party="", institution="", description=""):
+    return EaccRecord.objects.create(
+        certificate_id=cid, parcel=parcel, search_keys=encode_keys(parcel_keys(parcel)),
+        party=party, institution=institution, description=description,
+        action="Asset traced", report_name="EACC Annual Report 2020/2021", report_year_end=2021)
+
+
+class FindEaccTests(TestCase):
+    def setUp(self):
+        make("EACC00001", "L.R. No. 24968/2, Karen", "Kaskazi Traders Ltd (acquired by)", "National Hospital Insurance Fund")
+        make("EACC00002", "Not specified - Kenya Railways land, Taveta", "Stanley Owuor (accused)", "Kenya Railways")
+
+    def test_parcel_matches_on_any_printed_form(self):
+        for q in ("24968/2", "LR 24968/2", "L.R. No. 24968 / 2"):
+            self.assertEqual(find_eacc(q)["matches"][0]["certificate_id"], "EACC00001", q)
+        self.assertEqual(find_eacc("24968/2")["match_basis"], "parcel")
+
+    def test_certificate_id_and_name(self):
+        self.assertEqual(find_eacc("eacc00002")["match_basis"], "certificate")
+        r = find_eacc("Kenya Railways")
+        self.assertEqual((r["match_basis"], r["total"]), ("name", 1))
+
+    def test_unknown_term_is_none(self):
+        self.assertIsNone(find_eacc("99999/9"))
+        self.assertIsNone(find_eacc(""))
+
+
+class EaccSearchApiTests(TestCase):
+    def setUp(self):
+        make("EACC00001", "L.R. No. 24968/2, Karen", "Kaskazi Traders Ltd")
+        self.c = APIClient(HTTP_HOST="localhost")
+
+    def test_eacc_source_certificate_and_comprehensive_section(self):
+        for source in ("eacc", "all"):
+            d = self.c.get("/api/ndungu/search/", {"q": "24968/2", "source": source}).json()
+            self.assertTrue(d["eacc"]["found"])        # the top-level status stays Ndung'u OR ELC, as for the Gazette
+            self.assertEqual(d["eacc"]["total"], 1)
+
+    def test_nil_and_other_sources_do_not_count_eacc(self):
+        d = self.c.get("/api/ndungu/search/", {"q": "11111/1", "source": "eacc"}).json()
+        self.assertFalse(d["eacc"]["found"])
+        self.assertIn("No anti-corruption record", d["eacc"]["nil_statement"])
+        d = self.c.get("/api/ndungu/search/", {"q": "24968/2", "source": "gazette"}).json()
+        self.assertEqual(d["status"], "no_encumbrance")        # the gazette certificate is about the gazette only
+
+
+class EaccPickListTests(TestCase):
+    def setUp(self):
+        make("EACC00001", "L.R. No. 111/1", "Kenya Railways staff", "Kenya Railways")
+        make("EACC00002", "L.R. No. 222/2", "Other party", "Kenya Railways Corporation")
+        self.c = APIClient(HTTP_HOST="localhost")
+
+    def test_a_name_matching_several_records_returns_a_list_then_opens_one(self):
+        d = self.c.get("/api/ndungu/search/", {"q": "Kenya Railways", "source": "eacc"}).json()
+        self.assertEqual((d["status"], d["list_kind"]), ("suggestions", "eacc"))
+        self.assertEqual(len(d["suggestions"]), 2)
+        first = d["suggestions"][0]
+        self.assertTrue(first["parcel_id"].startswith("eacc:"))
+        self.assertIn("Kenya Railways", first["display"] + first["context"])
+        one = self.c.get("/api/ndungu/search/", {"q": first["parcel_id"], "source": "eacc"}).json()
+        self.assertTrue(one["eacc"]["found"])
+        self.assertEqual(one["eacc"]["total"], 1)
+        pdf = self.c.post("/api/ndungu/certificate/", {"parcel_id": first["parcel_id"], "source": "eacc"}, format="json")
+        self.assertEqual(pdf.status_code, 200)

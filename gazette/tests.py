@@ -261,7 +261,7 @@ class ComprehensiveReportTests(GazetteDataTestCase):
     def test_a_nil_certificate_says_so_for_every_dataset(self):
         html = self._html("99999/99999")
         self.assertIn("No records found", html)
-        self.assertEqual(html.count("Nil &mdash;"), 2)          # the ELC and Gazette sections
+        self.assertEqual(html.count("Nil &mdash;"), 3)          # the ELC, Gazette and EACC sections
         self.assertIn("No encumbrance recorded", html)           # the Ndung'u statement
 
     def test_the_single_source_certificates_are_unchanged(self):
@@ -372,7 +372,7 @@ class PossibleMatchTests(GazetteDataTestCase):
         self.assertEqual(data["list_kind"], "all")
         self.assertEqual(data["suggestions"][0]["parcel_id"], "11927/8")
         self.assertIn("Kaittany", data["suggestions"][0]["context"])
-        self.assertEqual(data["included_sources"], {"elc": 1, "gazette": 0})   # what the certificate will also hold
+        self.assertEqual(data["included_sources"], {"elc": 1, "gazette": 0, "eacc": 0})   # what the certificate will also hold
         ref = data["metadata"]["certificate_reference"]
         self.assertEqual(self.client.get(reverse("ndungu:verify", args=[ref])).json()["status"], "suggestions")
 

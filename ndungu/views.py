@@ -16,6 +16,7 @@ from rest_framework.throttling import AnonRateThrottle
 from rest_framework.views import APIView
 
 from conversions.services import find_conversions
+from eacc.services import find_eacc, is_eacc_key, list_item as eacc_list_item
 from gazette.services import find_gazette, is_gazette_key, list_item as gazette_list_item
 from litigation.services import (
     active_review,
@@ -115,7 +116,7 @@ def _ndungu_count(result):
     return 0
 
 
-def _other_sources(source, result, litigation_info, gazette_info):
+def _other_sources(source, result, litigation_info, gazette_info, eacc_info=None):
     """What the OTHER datasets hold for this same search. A pick-list is about one
     dataset, so without this a user could leave it thinking the term is unknown
     when it is, in fact, recorded elsewhere."""
@@ -127,16 +128,21 @@ def _other_sources(source, result, litigation_info, gazette_info):
         out["elc"] = litigation_info["total"]
     if source != "gazette" and gazette_info:
         out["gazette"] = gazette_info["total"]
+    if source != "eacc" and eacc_info:
+        out["eacc"] = eacc_info["total"]
     return out
 
 
-def _results_count(parcel, litigation_info, source, gazette_info=None):
+def _results_count(parcel, litigation_info, source, gazette_info=None, eacc_info=None):
     """'Records matched' on the ledger: Ndung'u findings for a Ndung'u certificate,
     ELC cases for an ELC one (an ELC search has no parcel, so it was always 0)."""
-    if source == "all":   # every record the report lists, across the three datasets
+    if source == "all":   # every record the report lists, across the datasets
         return ((parcel.findings.count() if parcel else 0)
                 + (litigation_info["total"] if litigation_info else 0)
-                + (gazette_info["total"] if gazette_info else 0))
+                + (gazette_info["total"] if gazette_info else 0)
+                + (eacc_info["total"] if eacc_info else 0))
+    if source == "eacc":
+        return eacc_info["total"] if eacc_info else 0
     if source == "gazette":
         return gazette_info["total"] if gazette_info else 0
     if source == "elc":
@@ -158,7 +164,8 @@ class SearchView(APIView):
         normalized = normalize_parcel_id(q)
         source = clean_source(request.query_params.get("source"))
         gazette_key = is_gazette_key(q)
-        case_key = is_case_key(q) or gazette_key
+        eacc_key = is_eacc_key(q)
+        case_key = is_case_key(q) or gazette_key or eacc_key
         result = {"match_type": "none"} if case_key else run_search(q)
         # LR-conversion stays pure reference data, independent of the verdict.
         # ELC litigation now DOES factor into the verdict, alongside Ndung'u --
@@ -166,11 +173,14 @@ class SearchView(APIView):
         conversion_info = find_conversions(q)
         litigation_info = None if gazette_key else find_litigation(q)
         gazette_info = find_gazette(q)
+        eacc_info = None if gazette_key else find_eacc(q)
+        if eacc_key:                      # one chosen EACC record: the certificate is about it alone
+            litigation_info = gazette_info = None
         # The same parcel under its other LR number (old <-> new): Ndung'u and ELC
         # records are filed under whichever number was current at the time.
         result = resolve_via_conversion(result, conversion_info)
-        litigation_info = litigation_info or (None if gazette_key else _litigation_by_other_number(conversion_info))
-        gazette_info = gazette_info or (None if gazette_key else _gazette_by_other_number(conversion_info))
+        litigation_info = litigation_info or (None if gazette_key or eacc_key else _litigation_by_other_number(conversion_info))
+        gazette_info = gazette_info or (None if gazette_key or eacc_key else _gazette_by_other_number(conversion_info))
 
         # Comprehensive search + possible Ndung'u matches: ask which record (free) before the
         # certificate, exactly as the Ndung'u search does. A chosen record joins the certificate.
@@ -182,6 +192,7 @@ class SearchView(APIView):
                 litigation_info = _merge_info(litigation_info, find_litigation(picked.parcel_id_clean), _case_pk)
                 gazette_info = _merge_info(gazette_info, find_gazette(picked.parcel_id_clean),
                                            lambda m: m["case_key"])
+                eacc_info = _merge_info(eacc_info, find_eacc(picked.parcel_id_clean), lambda m: m["case_key"])
                 result = {"match_type": "exact", "parcel": picked}
                 ndungu_selected = True
             elif request.query_params.get("ndungu_skip") == "1":
@@ -199,6 +210,7 @@ class SearchView(APIView):
                     "included_sources": {
                         "elc": litigation_info["total"] if litigation_info else 0,
                         "gazette": gazette_info["total"] if gazette_info else 0,
+                        "eacc": eacc_info["total"] if eacc_info else 0,
                     },
                 }
                 if conversion_info:
@@ -222,7 +234,29 @@ class SearchView(APIView):
             }
             if conversion_info:
                 payload["conversion_info"] = conversion_info
-            others = _other_sources(source, result, litigation_info, gazette_info)
+            others = _other_sources(source, result, litigation_info, gazette_info, eacc_info)
+            if others:
+                payload["other_sources"] = others
+            return Response(payload)
+
+        if source == "eacc" and not eacc_key and eacc_info \
+                and eacc_info["match_basis"] == "name" and len(eacc_info["matches"]) > 1:
+            # A name matching several EACC records: list them (parcel, party, action) and let the
+            # user open one, exactly as for Gazette notices and ELC cases.
+            total = eacc_info["total"]
+            ref = log_search(q, normalized, total, "suggestions", dataset_source=source)
+            note = (f" Showing the first {len(eacc_info['matches'])}; add a word to narrow it."
+                    if eacc_info["truncated"] else "")
+            payload = {
+                "status": "suggestions",
+                "list_kind": "eacc",
+                "metadata": _metadata(request, q, ref),
+                "message": f"{total} anti-corruption records match this search. Select the one you want to open.{note}",
+                "suggestions": [eacc_list_item(m) for m in eacc_info["matches"]],
+            }
+            if conversion_info:
+                payload["conversion_info"] = conversion_info
+            others = _other_sources(source, result, litigation_info, gazette_info, eacc_info)
             if others:
                 payload["other_sources"] = others
             return Response(payload)
@@ -244,7 +278,7 @@ class SearchView(APIView):
             }
             if conversion_info:
                 payload["conversion_info"] = conversion_info
-            others = _other_sources(source, result, litigation_info, gazette_info)
+            others = _other_sources(source, result, litigation_info, gazette_info, eacc_info)
             if others:
                 payload["other_sources"] = others
             return Response(payload)
@@ -253,21 +287,23 @@ class SearchView(APIView):
                     if case_key and litigation_info else q)
         if gazette_key and gazette_info:
             shown_id = gazette_info["matches"][0]["parcel"]
+        if eacc_key and eacc_info:
+            shown_id = eacc_info["matches"][0]["parcel"]
         if result.get("via_conversion"):
             shown_id = result["parcel"].parcel_id_clean  # the number the report filed it under
 
-        if result["match_type"] in ("suggestions", "multiple") and source in ("elc", "gazette", "all"):
+        if result["match_type"] in ("suggestions", "multiple") and source in ("elc", "gazette", "eacc", "all"):
             # One journey, one dataset: an ELC search never opens Ndung'u suggestions.
             # The term is looked up in the ELC index only; the Ndung'u matches are
             # reported as a count so the result can offer to switch.
             combined = build_combined_certificate(
                 None, litigation_info, q, ndungu_suggestions=len(result["parcels"]),
-                gazette_info=gazette_info,
+                gazette_info=gazette_info, eacc_info=eacc_info,
                 ndungu_candidates=None, ndungu_declined=ndungu_declined)
             shown = combined["overview"]["parcel"]
             ref = log_search(shown, normalized,
-                             _results_count(None, litigation_info, source, gazette_info)
-                             if source in ("gazette", "all") else 0,
+                             _results_count(None, litigation_info, source, gazette_info, eacc_info)
+                             if source in ("gazette", "eacc", "all") else 0,
                              source_status(combined, source), None, dataset_source=source)
             combined["metadata"] = _metadata(request, shown, ref)
             if conversion_info:
@@ -290,17 +326,17 @@ class SearchView(APIView):
                 payload["conversion_info"] = conversion_info
             if litigation_info:
                 payload["litigation_info"] = litigation_info
-            others = _other_sources(source, result, litigation_info, gazette_info)
+            others = _other_sources(source, result, litigation_info, gazette_info, eacc_info)
             if others:
                 payload["other_sources"] = others
             return Response(payload)
 
         parcel = result["parcel"] if result["match_type"] == "exact" else None
         combined = build_combined_certificate(parcel, litigation_info, shown_id, gazette_info=gazette_info,
-                                              ndungu_selected=ndungu_selected)
+                                              ndungu_selected=ndungu_selected, eacc_info=eacc_info)
 
         shown = combined["overview"]["parcel"]
-        count = _results_count(parcel, litigation_info, source, gazette_info)
+        count = _results_count(parcel, litigation_info, source, gazette_info, eacc_info)
         ref = log_search(shown, normalized, count, source_status(combined, source),
                          parcel, dataset_source=source)
         combined["metadata"] = _metadata(request, shown, ref)
@@ -324,7 +360,8 @@ class CertificatePDFView(APIView):
 
         normalized = normalize_parcel_id(q)
         gazette_key = is_gazette_key(q)
-        case_key = is_case_key(q) or gazette_key
+        eacc_key = is_eacc_key(q)
+        case_key = is_case_key(q) or gazette_key or eacc_key
         parcel = None if case_key else Parcel.objects.filter(
             Q(normalized_lr=normalized) | Q(parcel_id_clean__iexact=q)
         ).first()
@@ -342,11 +379,16 @@ class CertificatePDFView(APIView):
             via_conversion = parcel is not None
         litigation_info = None if gazette_key else (find_litigation(q) or (
             None if case_key else _litigation_by_other_number(conversion_info)))
-        gazette_info = find_gazette(q) or (None if gazette_key else _gazette_by_other_number(conversion_info))
+        gazette_info = find_gazette(q) or (None if gazette_key or eacc_key else _gazette_by_other_number(conversion_info))
+        eacc_info = None if gazette_key else find_eacc(q)
+        if eacc_key:                      # one chosen EACC record: the certificate is about it alone
+            litigation_info = gazette_info = None
         shown_id = (litigation_info["matches"][0]["case_citation"]
                     if case_key and litigation_info else q)
         if gazette_key and gazette_info:
             shown_id = gazette_info["matches"][0]["parcel"]
+        if eacc_key and eacc_info:
+            shown_id = eacc_info["matches"][0]["parcel"]
         if via_conversion:
             shown_id = parcel.parcel_id_clean
         candidates = None
@@ -362,6 +404,7 @@ class CertificatePDFView(APIView):
                     litigation_info = _merge_info(litigation_info, find_litigation(picked.parcel_id_clean), _case_pk)
                     gazette_info = _merge_info(gazette_info, find_gazette(picked.parcel_id_clean),
                                                lambda m: m["case_key"])
+                    eacc_info = _merge_info(eacc_info, find_eacc(picked.parcel_id_clean), lambda m: m["case_key"])
                 elif data.get("ndungu_skip") in (True, "1", 1, "true"):
                     declined = len(nearby["parcels"])
                 else:
@@ -370,7 +413,7 @@ class CertificatePDFView(APIView):
         cert = build_combined_certificate(parcel, litigation_info, shown_id, gazette_info=gazette_info,
                                           ndungu_suggestions=len(candidates or []) or declined,
                                           ndungu_candidates=candidates, ndungu_selected=selected,
-                                          ndungu_declined=declined)
+                                          ndungu_declined=declined, eacc_info=eacc_info)
         cert["source"] = source  # the PDF is about this one dataset only
         # A completed manual review (token from the emailed link) upgrades the
         # litigation certificate's wording; ignored if it was for another parcel.
@@ -378,7 +421,7 @@ class CertificatePDFView(APIView):
         if review:
             cert["review"] = review_payload(review)
         shown = cert["overview"]["parcel"]
-        count = _results_count(parcel, litigation_info, source, gazette_info)
+        count = _results_count(parcel, litigation_info, source, gazette_info, eacc_info)
         ref = log_search(shown, normalized, count, source_status(cert, source),
                          parcel, dataset_source=source)
 
