@@ -67,6 +67,16 @@ def _litigation_by_other_number(conversion_info):
     return None
 
 
+def _eacc_by_other_number(conversion_info):
+    """The same parcel under its other LR number (old <-> new): an EACC report names the
+    number that was current when it was written."""
+    for num in conversion_numbers(conversion_info):
+        info = find_eacc(num)
+        if info:
+            return info
+    return None
+
+
 def _gazette_by_other_number(conversion_info):
     for num in conversion_numbers(conversion_info):
         info = find_gazette(num)
@@ -173,7 +183,7 @@ class SearchView(APIView):
         conversion_info = find_conversions(q)
         litigation_info = None if gazette_key else find_litigation(q)
         gazette_info = find_gazette(q)
-        eacc_info = None if gazette_key else find_eacc(q)
+        eacc_info = None if gazette_key else (find_eacc(q) or (None if eacc_key else _eacc_by_other_number(conversion_info)))
         if eacc_key:                      # one chosen EACC record: the certificate is about it alone
             litigation_info = gazette_info = None
         # The same parcel under its other LR number (old <-> new): Ndung'u and ELC
@@ -380,7 +390,7 @@ class CertificatePDFView(APIView):
         litigation_info = None if gazette_key else (find_litigation(q) or (
             None if case_key else _litigation_by_other_number(conversion_info)))
         gazette_info = find_gazette(q) or (None if gazette_key or eacc_key else _gazette_by_other_number(conversion_info))
-        eacc_info = None if gazette_key else find_eacc(q)
+        eacc_info = None if gazette_key else (find_eacc(q) or (None if eacc_key else _eacc_by_other_number(conversion_info)))
         if eacc_key:                      # one chosen EACC record: the certificate is about it alone
             litigation_info = gazette_info = None
         shown_id = (litigation_info["matches"][0]["case_citation"]

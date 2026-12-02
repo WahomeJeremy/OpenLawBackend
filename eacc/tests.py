@@ -69,3 +69,31 @@ class EaccPickListTests(TestCase):
         self.assertEqual(one["eacc"]["total"], 1)
         pdf = self.c.post("/api/ndungu/certificate/", {"parcel_id": first["parcel_id"], "source": "eacc"}, format="json")
         self.assertEqual(pdf.status_code, 200)
+
+
+class EaccOtherNumberTests(TestCase):
+    """A report names the number current when it was written; the new one must find it too."""
+
+    def setUp(self):
+        from conversions.models import LrConversion
+
+        make("EACC00001", "LR No. 11255", "Private persons (allocated to)", "Kenya Broadcasting Corporation")
+        LrConversion.objects.create(old_lr_no="11255", new_lr_number="NAIROBI/BLOCK 148/1933")
+        LrConversion.objects.create(old_lr_no="5/5", new_lr_number="NAIROBI/BLOCK 9/9")
+        self.c = APIClient(HTTP_HOST="localhost")
+
+    def test_search_by_new_number_finds_the_record_filed_under_the_old(self):
+        for q in ("NAIROBI/BLOCK 148/1933", "11255"):
+            d = self.c.get("/api/ndungu/search/", {"q": q, "source": "eacc"}).json()
+            self.assertTrue(d["eacc"]["found"], q)
+            self.assertEqual(d["eacc"]["matches"][0]["parcel"], "LR No. 11255", q)
+
+    def test_certificate_by_new_number(self):
+        r = self.c.post("/api/ndungu/certificate/", data={"parcel_id": "NAIROBI/BLOCK 148/1933",
+                        "searched_term": "NAIROBI/BLOCK 148/1933", "source": "eacc"}, format="json")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("Record_Found", r["Content-Disposition"])
+
+    def test_an_unrelated_converted_parcel_stays_nil(self):
+        d = self.c.get("/api/ndungu/search/", {"q": "NAIROBI/BLOCK 9/9", "source": "eacc"}).json()
+        self.assertFalse(d["eacc"]["found"])
