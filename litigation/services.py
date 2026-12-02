@@ -15,7 +15,7 @@ from django.conf import settings
 from django.core.mail import send_mail
 from django.utils import timezone
 
-from ndungu.models import is_parcel_like, normalize_parcel_id
+from ndungu.models import is_parcel_like, normalize_parcel_id, try_block_forms
 
 from .models import ElcCase, ElcCaseIdentifier, ManualReviewRequest
 
@@ -369,6 +369,7 @@ def case_list_item(m):
     return {"parcel_id": m["case_key"], "display": m["case_citation"], "context": context}
 
 
+@try_block_forms()
 def find_litigation(raw_query):
     """Search ELC cases for this search term.
 

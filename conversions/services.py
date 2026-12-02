@@ -4,7 +4,7 @@ reissue under the 2017 Land Registration (Registration Units) Order.
 This is reference data only -- it proves a parcel-number change, never an
 encumbrance -- so callers must surface DISCLAIMER alongside any match.
 """
-from ndungu.models import normalize_parcel_id
+from ndungu.models import normalize_parcel_id, try_block_forms
 
 from .models import LrConversion
 
@@ -39,6 +39,7 @@ def _conversion_payload(conv, matched_on):
     }
 
 
+@try_block_forms()
 def find_conversions(raw_query):
     """Search both directions (old LR -> new LR and new LR/block/parcel ->
     old LR) for an exact normalized match. Returns a payload dict with

@@ -13,6 +13,37 @@ def is_parcel_like(term):
     return (not t) or bool(re.search(r"\d", t) and ("/" in t or len(words) <= 3))
 
 
+def block_forms(value):
+    """The typed number, then the same number with "Block" joined by a space or by a slash
+    ("Nairobi Block 5/230" <-> "Nairobi/Block 5/230"). Datasets print it either way."""
+    value = value or ""
+    forms = [value]
+    if re.search(r"(?i)/\s*block\b", value):
+        forms.append(re.sub(r"(?i)\s*/\s*block\b", " Block", value))
+    if re.search(r"(?i)[A-Za-z]\s+block\b", value):
+        forms.append(re.sub(r"(?i)([A-Za-z])\s+block\b", r"\1/Block", value))
+    return list(dict.fromkeys(forms))
+
+
+def try_block_forms(is_empty=lambda r: not r):
+    """Run a lookup under each spelling from block_forms; the first that finds something wins."""
+    import functools
+
+    def wrap(fn):
+        @functools.wraps(fn)
+        def inner(raw_query, *args, **kwargs):
+            first = None
+            for form in block_forms(raw_query):
+                out = fn(form, *args, **kwargs)
+                if not is_empty(out):
+                    return out
+                if first is None:
+                    first = out
+            return first
+        return inner
+    return wrap
+
+
 def normalize_parcel_id(value: str) -> str:
     """Normalize a Parcel ID / LR number for exact matching.
 

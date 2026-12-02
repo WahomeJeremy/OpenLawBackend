@@ -97,3 +97,29 @@ class EaccOtherNumberTests(TestCase):
     def test_an_unrelated_converted_parcel_stays_nil(self):
         d = self.c.get("/api/ndungu/search/", {"q": "NAIROBI/BLOCK 9/9", "source": "eacc"}).json()
         self.assertFalse(d["eacc"]["found"])
+
+
+class BlockSpellingTests(TestCase):
+    """"Nairobi Block" and "Nairobi/Block" are the same parcel wherever a dataset prints it."""
+
+    def setUp(self):
+        from conversions.models import LrConversion
+
+        make("EACC00001", "Nairobi Block 5/230", "Someone")
+        make("EACC00002", "NAIROBI/BLOCK 7/1", "Someone Else")
+        LrConversion.objects.create(old_lr_no="1870/III/606", new_lr_number="NAIROBI/BLOCK 5/230")
+        self.c = APIClient(HTTP_HOST="localhost")
+
+    def test_either_spelling_finds_a_record_printed_either_way(self):
+        for q, cid in (("Nairobi/Block 5/230", "EACC00001"), ("Nairobi Block 5/230", "EACC00001"),
+                       ("NAIROBI/BLOCK 7/1", "EACC00002"), ("Nairobi Block 7/1", "EACC00002")):
+            self.assertEqual(find_eacc(q)["matches"][0]["certificate_id"], cid, q)
+
+    def test_conversion_found_by_either_spelling(self):
+        from conversions.services import find_conversions
+
+        for q in ("NAIROBI BLOCK 5/230", "Nairobi/Block 5/230"):
+            self.assertEqual(find_conversions(q)["matches"][0]["old_lr_no"], "1870/III/606", q)
+
+    def test_unrelated_block_numbers_still_find_nothing(self):
+        self.assertIsNone(find_eacc("Nairobi Block 9/9"))

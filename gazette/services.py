@@ -10,7 +10,7 @@ import re
 from django.utils import timezone
 
 from litigation.services import _name_tokens
-from ndungu.models import is_parcel_like, normalize_parcel_id
+from ndungu.models import is_parcel_like, normalize_parcel_id, try_block_forms
 
 from .models import GazetteNotice
 
@@ -108,6 +108,7 @@ def _result(rows, basis, matched_on=""):
     }
 
 
+@try_block_forms()
 def find_gazette(raw_query):
     """Notices matching this search term, as a payload dict, or None."""
     term = (raw_query or "").strip()

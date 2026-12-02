@@ -7,7 +7,7 @@ person / institution / case text the report names.
 import re
 
 from litigation.services import _name_tokens
-from ndungu.models import is_parcel_like, normalize_parcel_id
+from ndungu.models import is_parcel_like, normalize_parcel_id, try_block_forms
 
 from .models import EaccRecord
 
@@ -87,6 +87,7 @@ def _result(rows, basis, matched_on=""):
     }
 
 
+@try_block_forms()
 def find_eacc(raw_query):
     """EACC records matching this search term, as a payload dict, or None."""
     term = (raw_query or "").strip()

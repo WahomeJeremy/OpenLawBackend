@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 from django.conf import settings
 from django.db.models import Q
 
-from .models import CertificateLog, Finding, Parcel, is_parcel_like, normalize_parcel_id
+from .models import CertificateLog, Finding, Parcel, is_parcel_like, normalize_parcel_id, try_block_forms
 
 EAT = timezone(timedelta(hours=3))  # East Africa Time (UTC+3)
 
@@ -106,6 +106,7 @@ def _parcels_by_alternate_id(raw):
         findings = findings.filter(
             parcel_id_raw__iregex=r"(^|[^0-9/])" + re.escape(tok) + r"([^0-9/]|$)")
     return list(Parcel.objects.filter(findings__in=findings).distinct()[:25])
+@try_block_forms(lambda r: r.get("match_type") == "none")
 def run_search(raw_query):
     """Exact (normalized) -> disambiguation -> suggestion -> none.
 
